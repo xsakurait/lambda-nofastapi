@@ -1,0 +1,79 @@
+import json
+import boto3
+import uuid
+import os
+from datetime import datetime
+
+dynamodb = boto3.resource(
+    "dynamodb",
+    region_name=os.getenv("AWS_REGION", "ap-northeast-1")
+)
+
+lessons_table = dynamodb.Table(os.getenv("LESSONS_TABLE", "Lessons"))
+results_table = dynamodb.Table(os.getenv("RESULTS_TABLE", "TypingResults"))
+
+
+def response(status, body):
+    return {
+        "statusCode": status,
+        "headers": {
+            "Content-Type": "application/json",
+            "Access-Control-Allow-Origin": "*"
+        },
+        "body": json.dumps(body)
+    }
+
+
+def get_lessons():
+    res = lessons_table.scan()
+    items = res.get("Items", [])
+
+    if not items:
+        initial = [
+            {"id": "1", "title": "Python Lambda", "content": "print('Hello Lambda')", "language": "python"},
+            {"id": "2", "title": "FastAPI", "content": "app = FastAPI()", "language": "python"}
+        ]
+        for i in initial:
+            lessons_table.put_item(Item=i)
+        return initial
+
+    return items
+
+
+def create_lesson(body):
+    lesson = json.loads(body)
+    lesson["id"] = str(uuid.uuid4())
+
+    lessons_table.put_item(Item=lesson)
+
+    return lesson
+
+
+def save_result(body):
+    result = json.loads(body)
+    result["id"] = str(uuid.uuid4())
+    result["playedAt"] = datetime.now().isoformat()
+
+    results_table.put_item(Item=result)
+
+    return {"status": "success"}
+
+
+def lambda_handler(event, context):
+
+    path = event.get("rawPath")
+    method = event.get("requestContext", {}).get("http", {}).get("method")
+
+    if path == "/api/lessons" and method == "GET":
+        return response(200, get_lessons())
+
+    if path == "/api/lessons" and method == "POST":
+        return response(200, create_lesson(event["body"]))
+
+    if path == "/api/results" and method == "POST":
+        return response(200, save_result(event["body"]))
+
+    if path == "/me":
+        return response(200, {"user": "antigravity", "role": "developer"})
+
+    return response(404, {"message": "Not Found"})
